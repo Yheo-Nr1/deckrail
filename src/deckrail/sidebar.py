@@ -458,7 +458,7 @@ class Deck:
             else:
                 lines.append((r, number[r["key"]]))
                 if r.get("branch"):
-                    lines.append((None, "  " + r["branch"]))
+                    lines.append(({"branch_line": True, "session": r}, "  " + r["branch"]))
             last = n + 1 == len(self.nav) or "header" in self.nav[n + 1]
             if last and (r.get("header") or r.get("section")) == "Sessions":
                 lines.append(new)
@@ -469,6 +469,10 @@ class Deck:
         self.top = max(0, min(self.top, len(lines) - room))
         for y, (item, val) in enumerate(lines[self.top:self.top + room], 1):
             if item is None:
+                self.put(y, 0, fit(val, w - 1), self.c(1))
+                continue
+            if "branch_line" in item:
+                self.hit[y] = item["session"]
                 self.put(y, 0, fit(val, w - 1), self.c(1))
                 continue
             self.hit[y] = item

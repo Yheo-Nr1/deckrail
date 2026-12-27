@@ -97,6 +97,38 @@ class Rows(unittest.TestCase):
             self.refresh([window("@1", 1, active="1")], session)
             self.assertEqual(git.call_count, 1)
 
+    def test_clicking_git_branch_activates_its_session(self):
+        writes = []
+
+        class Screen:
+            def getmaxyx(self):
+                return 30, 80
+
+            def erase(self):
+                pass
+
+            def addstr(self, y, x, text, attr):
+                writes.append((y, text))
+
+            def refresh(self):
+                pass
+
+        self.deck.scr = Screen()
+        self.deck.settings["branch"] = True
+        with mock.patch.object(sidebar.subprocess, "run", return_value=mock.Mock(stdout="main\n")):
+            self.refresh([window("@1", 1, active="1")], [{"pid": 1, "cwd": "/project"}])
+        with mock.patch.object(sidebar.curses, "color_pair", return_value=0):
+            self.deck.draw()
+        row = self.deck.rows[0]
+        branch_y = next(y for y, text in writes if text.startswith("  main"))
+
+        with mock.patch.object(sidebar.curses, "getmouse", return_value=(0, 0, branch_y, 0,
+                                                                           sidebar.curses.BUTTON1_CLICKED)), \
+             mock.patch.object(self.deck, "activate") as activate:
+            self.deck.key(sidebar.curses.KEY_MOUSE)
+
+        activate.assert_called_once_with(row)
+
 
     def visible(self):
         return [i.get("header") or i["name"] for i in self.deck.nav]
