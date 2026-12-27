@@ -9,6 +9,12 @@ from deckrail.settings import Settings
 
 
 class Text(unittest.TestCase):
+    def test_default_hints_fit_the_sidebar_width(self):
+        move_hint = " " + sidebar.HINTS[5]
+        self.assertEqual(sidebar.fit(move_hint, 29).rstrip(), move_hint)
+        self.assertIn("J/K move", sidebar.HINTS[5])
+        self.assertIn("u unread", sidebar.HINTS[6])
+
     def test_fit_pads_and_truncates(self):
         self.assertEqual(sidebar.fit("ab", 4), "ab  ")
         self.assertEqual(sidebar.fit("abcdef", 4), "abc…")
@@ -128,6 +134,21 @@ class Rows(unittest.TestCase):
             self.deck.key(sidebar.curses.KEY_MOUSE)
 
         activate.assert_called_once_with(row)
+
+    def test_mark_unread_stays_until_session_is_opened(self):
+        windows = [window("@1", 1, active="1"), window("@2", 2)]
+        self.refresh(windows, [{"pid": 1}, {"pid": 2}])
+        self.deck.cursor = "@1"
+
+        self.deck.key("u")
+        self.assertEqual(self.deck.unread, {"@1"})
+
+        self.refresh(windows, [{"pid": 1}, {"pid": 2}])
+        self.assertEqual(self.deck.unread, {"@1"})
+
+        with mock.patch.object(tmux, "sessions"), mock.patch.object(tmux, "ui"):
+            self.deck.activate(self.deck.rows[0])
+        self.assertEqual(self.deck.unread, set())
 
 
     def visible(self):

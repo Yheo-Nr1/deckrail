@@ -15,7 +15,7 @@ SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 STARRED = "Starred"
 BUILT_IN = ["Sessions", "Shells", "Background", "Other windows"]
 HINTS = ["⌥1-9 switch  ⌥n new", "⌥s sidebar", "↑↓ ⏎ open   e rename", "n new  f folder  r resume",
-         "s shell  x close  q quit", "* star  m section  J/K move", ", settings"]
+         "s shell  x close  q quit", "* star  m section  J/K move", ", settings  u unread"]
 SETTINGS = [("title", "Name"), ("theme", "Theme"), ("permissions", "New session permissions"),
             ("width", "Width"), ("hints", "Key hints"), ("branch", "Git branch")]
 
@@ -57,6 +57,7 @@ class Deck:
         self.cursor = None      # key of the highlighted item
         self.focused = False
         self.unread = set()
+        self.manual_unread = set()
         self.last = {}          # key -> previous status
         self.branch_cache = {}  # cwd -> (time, branch)
         self.procs = claude.Processes()
@@ -108,10 +109,11 @@ class Deck:
             before = self.last.get(r["key"])
             if before in WORKING and r["status"] not in WORKING and not r["active"]:
                 self.unread.add(r["key"])
-            if r["active"] or r["status"] in WORKING:
+            if (r["active"] or r["status"] in WORKING) and r["key"] not in self.manual_unread:
                 self.unread.discard(r["key"])
         self.last = {r["key"]: r["status"] for r in rows}
         self.unread &= set(self.last)
+        self.manual_unread &= set(self.last)
         self.rows = rows
         self.arrange()
 
@@ -297,6 +299,7 @@ class Deck:
     def activate(self, r):
         self.cursor = r["key"]
         self.unread.discard(r["key"])
+        self.manual_unread.discard(r["key"])
         if r["win"]:
             tmux.sessions("select-window", "-t", r["win"])
             self.to_main()
@@ -352,6 +355,10 @@ class Deck:
             self.shift(r, 1 if c == "J" else -1)
         elif c == ",":
             self.editing = 0
+        elif c == "u" and r and "header" not in r:
+            self.unread.add(r["key"])
+            self.manual_unread.add(r["key"])
+            self.say("Marked unread")
         elif r and "header" in r and c in ("\n", "\r", curses.KEY_ENTER, " "):
             self.toggle(r["header"])
         elif r and "header" in r and c == "e":
