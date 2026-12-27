@@ -9,6 +9,12 @@ from deckrail.settings import Settings
 
 
 class Text(unittest.TestCase):
+    def test_default_hints_fit_the_sidebar_width(self):
+        move_hint = " " + sidebar.HINTS[5]
+        self.assertEqual(sidebar.fit(move_hint, 29).rstrip(), move_hint)
+        self.assertIn("J/K move", sidebar.HINTS[5])
+        self.assertIn("u unread", sidebar.HINTS[6])
+
     def test_fit_pads_and_truncates(self):
         self.assertEqual(sidebar.fit("ab", 4), "ab  ")
         self.assertEqual(sidebar.fit("abcdef", 4), "abc…")

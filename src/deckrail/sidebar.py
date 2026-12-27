@@ -14,7 +14,7 @@ SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 STARRED = "Starred"
 BUILT_IN = ["Sessions", "Shells", "Background", "Other windows"]
 HINTS = ["⌥1-9 switch  ⌥n new", "⌥s sidebar", "↑↓ ⏎ open   e rename", "n new  f folder  r resume",
-         "s shell  x close  q quit", "u unread  * star  m section  J/K move", ", settings"]
+         "s shell  x close  q quit", "* star  m section  J/K move", ", settings  u unread"]
 SETTINGS = [("title", "Name"), ("theme", "Theme"), ("permissions", "New session permissions"),
             ("width", "Width"), ("hints", "Key hints")]
 
