@@ -87,6 +87,16 @@ class Rows(unittest.TestCase):
             self.refresh(windows, [{"pid": 1, "status": status}, {"pid": 2, "status": status}])
             self.assertEqual(self.deck.unread, unread)
 
+    def test_git_branch_is_optional_and_cached_by_working_directory(self):
+        self.deck.settings["branch"] = True
+        session = [{"pid": 1, "cwd": "/project"}]
+        with mock.patch.object(sidebar.subprocess, "run", return_value=mock.Mock(stdout="main\n")) as git:
+            self.refresh([window("@1", 1, active="1")], session)
+            self.assertEqual(self.deck.rows[0]["branch"], "main")
+
+            self.refresh([window("@1", 1, active="1")], session)
+            self.assertEqual(git.call_count, 1)
+
 
     def visible(self):
         return [i.get("header") or i["name"] for i in self.deck.nav]
@@ -116,6 +126,14 @@ class Rows(unittest.TestCase):
     def test_new_sections_get_their_usual_place(self):
         self.assertEqual(sidebar.ordered(["Sessions", "Work", "Starred", "Shells"], ["Shells", "Sessions"]),
                          ["Starred", "Work", "Shells", "Sessions"])
+
+    def test_git_branch_setting_is_off_by_default_and_can_be_enabled(self):
+        self.assertFalse(self.deck.settings["branch"])
+        with mock.patch.object(sidebar.subprocess, "run") as git:
+            self.refresh([window("@1", 1, active="1")], [{"pid": 1, "cwd": "/project"}])
+            git.assert_not_called()
+        self.deck.change("branch", 1)
+        self.assertTrue(self.deck.settings["branch"])
 
 
 class Preferences(unittest.TestCase):

@@ -2,6 +2,7 @@
 import curses
 import os
 import shlex
+import subprocess
 import time
 import unicodedata
 
@@ -16,7 +17,7 @@ BUILT_IN = ["Sessions", "Shells", "Background", "Other windows"]
 HINTS = ["⌥1-9 switch  ⌥n new", "⌥s sidebar", "↑↓ ⏎ open   e rename", "n new  f folder  r resume",
          "s shell  x close  q quit", "* star  m section  J/K move", ", settings"]
 SETTINGS = [("title", "Name"), ("theme", "Theme"), ("permissions", "New session permissions"),
-            ("width", "Width"), ("hints", "Key hints")]
+            ("width", "Width"), ("hints", "Key hints"), ("branch", "Git branch")]
 
 
 def width(s):
@@ -57,6 +58,7 @@ class Deck:
         self.focused = False
         self.unread = set()
         self.last = {}          # key -> previous status
+        self.branch_cache = {}  # cwd -> (time, branch)
         self.procs = claude.Processes()
         self.msg, self.msg_until = "", 0
         self.active = None
@@ -79,15 +81,20 @@ class Deck:
                 jobs.add(job)
                 s = next((x for x in found.values() if x.get("sessionId", "").startswith(job)), None)
             default = {"shell": "shell", "resume": "Resume a session"}.get(kind, "New session")
-            rows.append(dict(
+            row = dict(
                 key=win, win=win, kind=kind, star=star == "1", custom=section,
                 section=STARRED if star == "1" else section or ("Shells" if kind == "shell" else "Sessions"),
                 name=label or (s or {}).get("name") or default,
-                status="exited" if dead == "1" else (s or {}).get("status", ""), active=active == "1"))
+                status="exited" if dead == "1" else (s or {}).get("status", ""), active=active == "1")
+            if self.settings["branch"] and s:
+                row["branch"] = self.git_branch(s.get("cwd"))
+            rows.append(row)
         for s in sorted(found.values(), key=lambda s: s.get("startedAt", 0)):
             job = s.get("sessionId", "")[:8]
             row = dict(key="p%d" % s["pid"], win=None, name=s.get("name") or "Unnamed session",
                        status=s.get("status", ""), active=False)
+            if self.settings["branch"]:
+                row["branch"] = self.git_branch(s.get("cwd"))
             if s.get("kind") == "interactive":
                 if s.get("entrypoint") == "cli" and s["tty"]:
                     rows.append(dict(row, section="Other windows", tty=s["tty"]))
@@ -107,6 +114,22 @@ class Deck:
         self.unread &= set(self.last)
         self.rows = rows
         self.arrange()
+
+    def git_branch(self, cwd):
+        if not isinstance(cwd, str) or not cwd:
+            return ""
+        now = time.monotonic()
+        cached = self.branch_cache.get(cwd)
+        if cached and now - cached[0] < 10:
+            return cached[1]
+        try:
+            result = subprocess.run(["git", "-C", cwd, "branch", "--show-current"],
+                                    capture_output=True, text=True, check=True, timeout=0.25)
+            branch = result.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            branch = ""
+        self.branch_cache[cwd] = (now, branch)
+        return branch
 
     def arrange(self):
         """Work out what is visible. A collapsed section still shows rows that need attention."""
@@ -215,8 +238,8 @@ class Deck:
             title = self.ask("Name", self.settings["title"])
             if title is not None:
                 self.settings["title"] = title or "deckrail"
-        elif name == "hints":
-            self.settings["hints"] = not self.settings["hints"]
+        elif name in ("hints", "branch"):
+            self.settings[name] = not self.settings[name]
         else:
             options = {"theme": list(self.settings.themes()), "permissions": list(PERMISSIONS), "width": WIDTHS}[name]
             now = self.settings[name]
@@ -231,7 +254,7 @@ class Deck:
         v = self.settings[name]
         if name == "permissions":
             return PERMISSIONS[v][1]
-        if name == "hints":
+        if name in ("hints", "branch"):
             return "Shown" if v else "Hidden"
         return str(v).capitalize() if name == "theme" else str(v)
 
@@ -434,6 +457,8 @@ class Deck:
                 lines += [(None, ""), (r, None)]
             else:
                 lines.append((r, number[r["key"]]))
+                if r.get("branch"):
+                    lines.append((None, "  " + r["branch"]))
             last = n + 1 == len(self.nav) or "header" in self.nav[n + 1]
             if last and (r.get("header") or r.get("section")) == "Sessions":
                 lines.append(new)
