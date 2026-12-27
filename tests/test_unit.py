@@ -87,6 +87,21 @@ class Rows(unittest.TestCase):
             self.refresh(windows, [{"pid": 1, "status": status}, {"pid": 2, "status": status}])
             self.assertEqual(self.deck.unread, unread)
 
+    def test_mark_unread_stays_until_session_is_opened(self):
+        windows = [window("@1", 1, active="1"), window("@2", 2)]
+        self.refresh(windows, [{"pid": 1}, {"pid": 2}])
+        self.deck.cursor = "@1"
+
+        self.deck.key("u")
+        self.assertEqual(self.deck.unread, {"@1"})
+
+        self.refresh(windows, [{"pid": 1}, {"pid": 2}])
+        self.assertEqual(self.deck.unread, {"@1"})
+
+        with mock.patch.object(tmux, "sessions"), mock.patch.object(tmux, "ui"):
+            self.deck.activate(self.deck.rows[0])
+        self.assertEqual(self.deck.unread, set())
+
 
     def visible(self):
         return [i.get("header") or i["name"] for i in self.deck.nav]
