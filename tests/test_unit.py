@@ -9,11 +9,15 @@ from deckrail.settings import Settings
 
 
 class Text(unittest.TestCase):
+    def test_fit_with_no_available_columns(self):
+        self.assertEqual(sidebar.fit("Esc closes help", 0), "")
+
     def test_default_hints_fit_the_sidebar_width(self):
-        move_hint = " " + sidebar.HINTS[5]
-        self.assertEqual(sidebar.fit(move_hint, 29).rstrip(), move_hint)
+        for hint in sidebar.HINTS:
+            self.assertEqual(sidebar.fit(" " + hint, 29).rstrip(), " " + hint)
         self.assertIn("J/K move", sidebar.HINTS[5])
         self.assertIn("u unread", sidebar.HINTS[6])
+        self.assertIn("? help", sidebar.HINTS[6])
 
     def test_fit_pads_and_truncates(self):
         self.assertEqual(sidebar.fit("ab", 4), "ab  ")
@@ -72,6 +76,67 @@ class Rows(unittest.TestCase):
              mock.patch.object(tmux, "sessions", return_value=mock.Mock(stdout="\n".join(windows))):
             self.deck.refresh()
         return [(r["section"], r["name"]) for r in self.deck.rows]
+
+    def help_lines(self, height=24):
+        self.deck.scr = mock.Mock()
+        self.deck.scr.getmaxyx.return_value = (height, 24)
+        with mock.patch.object(self.deck, "c", return_value=0):
+            self.deck.draw()
+        return [call.args[2].strip() for call in self.deck.scr.addstr.call_args_list]
+
+    def test_help_fits_small_sidebar_without_hints(self):
+        self.deck.settings["hints"] = False
+        self.deck.key("?")
+        lines = self.help_lines()
+        self.assertIn("Esc closes help", lines[0])
+        self.assertIn("u mark unread", "\n".join(lines))
+        self.assertIn("⌥1-9 switch session", lines)
+        self.assertIn("J/K move down/up", lines)
+        self.assertIn("Esc or , or q  back", lines)
+        self.assertNotIn("…", "".join(lines))
+        with mock.patch.object(self.deck, "to_main") as focus:
+            self.deck.key("\x1b")
+            focus.assert_not_called()
+        self.assertIsNone(self.deck.help_top)
+
+    def test_short_help_scrolls_and_resets_after_resize(self):
+        self.deck.key("?")
+        self.assertIn("↑↓ scroll", self.help_lines(10)[0])
+        for _ in range(24):
+            self.deck.key("j")
+        self.assertEqual(self.help_lines(10)[-1], "Esc or , or q  back")
+        self.deck.key("k")
+        self.assertNotIn("Esc or , or q  back", self.help_lines(10))
+        self.assertEqual(self.help_lines()[1], "Anywhere")
+
+    def test_help_consumes_keys_and_returns_to_settings(self):
+        self.deck.key(",")
+        self.deck.key("j")
+        self.deck.key("?")
+        self.deck.key("j")
+        self.assertIsNotNone(self.deck.help_top)
+        self.deck.key("\x1b")
+        self.assertIsNone(self.deck.help_top)
+        self.assertEqual(self.deck.editing, 1)
+        self.deck.key("k")
+        self.assertEqual(self.deck.editing, 0)
+
+    def test_global_new_session_from_help(self):
+        self.deck.key("?")
+        with mock.patch.object(self.deck, "new") as new:
+            self.deck.key("n")
+            new.assert_called_once_with()
+        self.assertIsNone(self.deck.help_top)
+
+    def test_forwarded_digit_from_settings_help(self):
+        self.deck.rows = [{"win": "@1"}]
+        self.deck.key(",")
+        self.deck.key("?")
+        with mock.patch.object(self.deck, "activate") as activate:
+            self.deck.key("1")
+            activate.assert_called_once_with(self.deck.rows[0])
+        self.assertIsNone(self.deck.help_top)
+        self.assertIsNone(self.deck.editing)
 
     def test_groups_in_order(self):
         rows = self.refresh(
@@ -202,6 +267,30 @@ class Preferences(unittest.TestCase):
         s = self.load('{"width": "wide", "permissions": "yolo", "collapsed": [1], "hints": 1, "theme": "gone"}')
         self.assertEqual((s["width"], s["permissions"], s["collapsed"], s["hints"]), (30, "default", [], True))
         self.assertEqual(s.theme(), s.themes()["default"])
+
+    def test_invalid_setting_warns_without_rewriting(self):
+        original = '{"width": 500}'
+        s = self.load(original)
+        self.assertEqual(s["width"], 30)
+        self.assertEqual(s.warning, "width ignored")
+        with open(self.path) as f:
+            self.assertEqual(f.read(), original)
+
+    def test_invalid_settings_warn_in_default_order(self):
+        s = self.load('{"hints": 1, "width": 500, "permissions": "yolo", "unknown": 0}')
+        self.assertEqual(s.warning, "permissions, width, hints ignored")
+        self.assertEqual((s["permissions"], s["width"], s["hints"]), ("default", 30, True))
+
+    def test_invalid_permission_name_visible_in_narrow_sidebar(self):
+        s = self.load('{"width": 20, "permissions": "yolo"}')
+        self.assertIn("permissions", sidebar.fit(" " + s.warning, s["width"] - 1))
+        self.assertEqual(s.claude_args(), [])
+
+    def test_valid_and_missing_settings_do_not_warn(self):
+        for text in ("{}", '{"width": 48, "hints": false}', '{"unknown": 0}'):
+            with self.subTest(text=text):
+                self.assertEqual(self.load(text).warning, "")
+        self.assertEqual(Settings(self.path + ".absent").warning, "")
 
     def test_broken_file_is_kept(self):
         s = self.load("{oops")
